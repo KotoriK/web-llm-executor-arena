@@ -1,0 +1,25 @@
+---
+import Layout from '../layouts/Layout.astro';
+---
+<Layout title="Benchmark Method - Web LLM Executor Arena">
+  <div class="max-w-3xl space-y-5">
+    <header class="space-y-2">
+      <h1 class="text-3xl font-bold">Benchmark method</h1>
+      <p class="text-gray-700">The initial benchmark measures one raw text completion with a pinned Qwen GGUF in a Chromium browser, using the Wllama WASM CPU backend.</p>
+    </header>
+    <section class="space-y-4 rounded-lg border border-gray-200 bg-white p-5">
+      <h2 class="text-xl font-semibold">What is timed</h2>
+      <dl class="space-y-3 text-gray-700">
+        <div><dt class="font-medium">Model initialization</dt><dd>Loading weights from an in-memory browser Blob. Artifact transfer is not included.</dd></div>
+        <div><dt class="font-medium">Time to first visible output</dt><dd>Wall-clock time between the generation call and the first nonempty streamed text chunk.</dd></div>
+        <div><dt class="font-medium">Native decode rate</dt><dd>Generated tokens per second reported by the runtime decoder. Stream chunks and whitespace are not treated as tokens.</dd></div>
+      </dl>
+    </section>
+    <section class="space-y-2 rounded-lg border border-gray-200 bg-white p-5">
+      <h2 class="text-xl font-semibold">How to compare</h2>
+      <p class="text-gray-700">Check the model format, quantization, host hardware, browser version and sample count before interpreting a cohort. The dashboard does not rank different hosts or model settings against each other.</p>
+      <p class="text-gray-700">Demo timing and experimental adapters are not published as measurements.</p>
+    </section>
+    <a href="https://github.com/KotoriK/web-llm-executor-arena" class="text-primary-700 underline">Source and local instructions</a>
+  </div>
+</Layout>

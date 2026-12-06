@@ -1,0 +1,56 @@
+---
+import Layout from '../layouts/Layout.astro';
+import { loadAggregatedResults, describeCohort } from '../lib/data';
+import PercentilesChart from '../components/PercentilesChart.astro';
+
+const aggregated = await loadAggregatedResults();
+const metrics = [
+  { key: 'loadTime', label: 'Model initialization (s)', scale: 1000 },
+  { key: 'ttft', label: 'First visible output (ms)', scale: 1 },
+  { key: 'tokensPerSecond', label: 'Native decode rate (tokens/s)', scale: 1 },
+] as const;
+---
+<Layout title="Runtime Measurements - Web LLM Executor Arena">
+  <div class="space-y-8">
+    <header class="space-y-2">
+      <h1 class="text-3xl font-bold">Runtime measurements</h1>
+      <p class="max-w-3xl text-gray-700">Rows are grouped by runtime, backend, browser, platform, model, and test settings. Host and browser conditions can vary; this is not a global ranking. Initialization time excludes model download.</p>
+    </header>
+    {aggregated.length === 0 ? (
+      <section class="rounded-lg border border-gray-200 bg-white p-6">
+        <h2 class="text-xl font-semibold">No measured results yet</h2>
+        <p class="mt-2 text-gray-700">Run <code>pnpm benchmark</code> and <code>pnpm process:results</code>, then rebuild the site.</p>
+      </section>
+    ) : (
+      <>
+        <section class="overflow-x-auto rounded-lg border border-gray-200 bg-white p-5">
+          <h2 class="mb-4 text-xl font-semibold">Observed results</h2>
+          <table class="w-full text-left text-sm">
+            <thead><tr class="border-b">
+              <th class="p-2">Cohort</th><th class="p-2">Samples</th><th class="p-2">Metric</th>
+              <th class="p-2">Median</th><th class="p-2">P95</th>
+            </tr></thead>
+            <tbody>
+              {aggregated.map((row, cohortIndex) => metrics.map(({ key, label, scale }, index) => {
+                const metric = row.performance[key];
+                return <tr class="border-b border-gray-100">
+                  {index === 0 && <td class="p-2 align-top" rowspan="3">
+                    <strong>Cohort {cohortIndex + 1} · {row.model}</strong><br />
+                    {describeCohort(row)}<br />
+                    {row.hardware.cpuModel ? row.hardware.cpuModel + ' · ' : ''}{row.hardware.cores} reported logical cores{row.configuration?.threads ? ` · ${row.configuration.threads} inference threads` : ''}
+                  </td>}
+                  {index === 0 && <td class="p-2 align-top" rowspan="3">{row.testCount}</td>}
+                  <td class="p-2">{label}</td><td class="p-2 tabular-nums">{(metric.p50 / scale).toFixed(2)}</td>
+                  <td class="p-2 tabular-nums">{(metric.p95 / scale).toFixed(2)}</td>
+                </tr>;
+              }))}
+            </tbody>
+          </table>
+        </section>
+        {metrics.map(({ key, label, scale }) => (
+          <PercentilesChart data={aggregated} metric={key} title={label} scale={scale} />
+        ))}
+      </>
+    )}
+  </div>
+</Layout>

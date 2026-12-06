@@ -1,0 +1,24 @@
+---
+import Layout from '../layouts/Layout.astro';
+
+const runtimes = [
+  ['Wllama', 'Verified measurement path', 'The Arena runs version 4.0.0 with its WASM CPU backend in Chromium. It uses the pinned Qwen2.5-0.5B-Instruct Q8_0 GGUF.', 'https://github.com/ngxson/wllama'],
+  ['WebLLM', 'Experimental adapter', 'The adapter targets the MLC WebGPU runtime. Its output is not included in the measured dataset.', 'https://github.com/mlc-ai/web-llm'],
+  ['Transformers.js', 'Experimental adapter', 'The ONNX-based adapter is present, but its timings have not been standardized with Wllama.', 'https://huggingface.co/docs/transformers.js'],
+  ['MediaPipe', 'Experimental adapter', 'The MediaPipe LLM Inference adapter is present. Its timings are not included in measured results.', 'https://ai.google.dev/edge/mediapipe/solutions/genai/llm_inference/web_js'],
+];
+---
+<Layout title="Runtime Details - Web LLM Executor Arena">
+  <div class="space-y-5">
+    <h1 class="text-3xl font-bold">Runtime details</h1>
+    <div class="grid gap-4 sm:grid-cols-2">
+      {runtimes.map(([name, status, description, url]) => (
+        <section class="space-y-3 rounded-lg border border-gray-200 bg-white p-5">
+          <p class="text-sm font-medium text-primary-700">{status}</p>
+          <h2 class="text-xl font-semibold"><a class="underline" href={url}>{name}</a></h2>
+          <p class="text-gray-700">{description}</p>
+        </section>
+      ))}
+    </div>
+  </div>
+</Layout>

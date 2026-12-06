@@ -1,0 +1,10 @@
+packages:
+  - 'automation'
+  - 'automation/test-pages/*'
+  - 'website'
+
+allowBuilds:
+  esbuild: true
+  onnxruntime-node: false
+  protobufjs: false
+  sharp: true

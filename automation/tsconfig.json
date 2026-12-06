@@ -1,0 +1,36 @@
+{
+  "compilerOptions": {
+    "target": "ES2022",
+    "module": "ES2022",
+    "lib": [
+      "ES2022",
+      "DOM"
+    ],
+    "moduleResolution": "bundler",
+    "resolveJsonModule": true,
+    "allowJs": true,
+    "outDir": "./dist",
+    "rootDir": ".",
+    "strict": true,
+    "esModuleInterop": true,
+    "skipLibCheck": true,
+    "forceConsistentCasingInFileNames": true,
+    "types": [
+      "node",
+      "@playwright/test"
+    ]
+  },
+  "include": [
+    "config/**/*.ts",
+    "fixtures/**/*.ts",
+    "tests/demo.test.ts",
+    "tests/wllama.test.ts",
+    "tests/runtime.test.ts",
+    "test-pages/shared/test-api.d.ts"
+  ],
+  "exclude": [
+    "node_modules",
+    "dist",
+    "test-pages/*/node_modules"
+  ]
+}
