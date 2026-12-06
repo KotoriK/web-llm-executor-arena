@@ -20,6 +20,9 @@ export interface PerformanceMetrics {
   ttft: number;
   tokensPerSecond: number;
   peakMemory?: number;
+  tokenCount?: number;
+  duration?: number;
+  modelBytes?: number;
   avgLatency?: number;
 }
 
@@ -42,7 +45,7 @@ export interface TestPageAPI {
   /**
    * Load a model (URL or ID depending on runtime)
    */
-  loadModel(modelUrlOrId: string): Promise<boolean>;
+  loadModel(modelUrlOrId: string | Blob): Promise<boolean>;
 
   /**
    * Generate text from a prompt

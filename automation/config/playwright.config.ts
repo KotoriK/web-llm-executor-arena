@@ -1,3 +1,4 @@
+import { fileURLToPath } from 'node:url';
 import { defineConfig, devices } from '@playwright/test';
 
 /**
@@ -16,29 +17,30 @@ export default defineConfig({
     baseURL: 'http://localhost:3000',
     trace: 'on-first-retry',
     screenshot: 'only-on-failure',
-    video: 'retain-on-failure',
+    video: 'off',
   },
 
   projects: [
     {
       name: 'chromium',
-      use: { ...devices['Desktop Chrome'] },
+      use: { ...devices['Desktop Chrome'], userAgent: undefined, launchOptions: { executablePath: process.env.ARENA_CHROMIUM_EXECUTABLE, args: ['--disable-dev-shm-usage'] } },
     },
     {
       name: 'firefox',
-      use: { ...devices['Desktop Firefox'] },
+      use: { ...devices['Desktop Firefox'], userAgent: undefined },
     },
     {
       name: 'webkit',
-      use: { ...devices['Desktop Safari'] },
+      use: { ...devices['Desktop Safari'], userAgent: undefined },
     },
   ],
 
   // Start local server before running tests
   webServer: {
     command: 'pnpm serve',
-    url: 'http://localhost:3000',
-    reuseExistingServer: !process.env.CI,
+    cwd: fileURLToPath(new URL('..', import.meta.url)),
+    url: 'http://localhost:3000/demo/',
+    reuseExistingServer: false,
     timeout: 120000,
   },
 });

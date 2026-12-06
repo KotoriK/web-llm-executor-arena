@@ -1,7 +1,6 @@
 import { test, expect } from '@playwright/test';
 import { collectBrowserInfo } from '../fixtures/browser-info.js';
 import { scenarios } from '../config/test-scenarios.js';
-import { saveTestResult, generateUUID } from '../fixtures/result-saver.js';
 
 /**
  * Demo test to verify the testing framework works correctly
@@ -11,7 +10,7 @@ test.describe('Demo Runtime Tests', () => {
     console.log(`Testing with browser: ${browserName}`);
     
     // Navigate to test page
-    await page.goto('/demo');
+    await page.goto('/demo/');
     
     // Wait for initialization
     await page.waitForSelector('.status.ready', { timeout: 10000 });
@@ -71,48 +70,6 @@ test.describe('Demo Runtime Tests', () => {
     expect(typeof output).toBe('string');
     expect(output.length).toBeGreaterThan(0);
     
-    // Save test result
-    const testResult = {
-      meta: {
-        testId: generateUUID(),
-        timestamp: new Date().toISOString(),
-        version: '1.0.0',
-      },
-      environment: envInfo,
-      runtime: {
-        name: runtimeInfo.name,
-        version: runtimeInfo.version,
-        backend: runtimeInfo.backend,
-      },
-      model: {
-        name: 'Demo Model',
-        quantization: 'none',
-        parameters: '0.5B',
-      },
-      performance: {
-        loadTime: metrics.loadTime,
-        ttft: metrics.ttft,
-        tokensPerSecond: metrics.tokensPerSecond,
-      },
-      testScenario: {
-        name: scenario.name,
-        prompt: scenario.prompt,
-        maxTokens: scenario.maxTokens,
-        temperature: scenario.temperature,
-      },
-      outputs: [
-        {
-          prompt: scenario.prompt,
-          response: output,
-          tokenCount: scenario.maxTokens,
-        },
-      ],
-    };
-    
-    console.log('Saving test result...');
-    const filepath = await saveTestResult(testResult);
-    console.log('Test result saved to:', filepath);
-    
     // Cleanup
     console.log('Cleaning up...');
     await page.evaluate(() => {
@@ -122,15 +79,12 @@ test.describe('Demo Runtime Tests', () => {
     console.log('Test completed successfully!');
   });
 
-  test('should handle errors gracefully', async ({ page, browserName }) => {
-    await page.goto('/demo');
+  test('rejects generation after cleanup', async ({ page, browserName }) => {
+    await page.goto('/demo/');
     await page.waitForSelector('.status.ready', { timeout: 10000 });
     
-    // Try to generate without loading model (demo should still work)
-    const output = await page.evaluate(() => {
-      return (window as any).testAPI.generate('Test prompt', { maxTokens: 10 });
-    });
-    
-    expect(output).toBeTruthy();
+    await page.evaluate(() => window.testAPI.cleanup());
+    await expect(page.evaluate(() => window.testAPI.generate('Test prompt', { maxTokens: 10 })))
+      .rejects.toThrow('Runtime not initialized');
   });
 });

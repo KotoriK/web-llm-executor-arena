@@ -1,292 +1,35 @@
 # Web LLM Executor Arena
 
-一个用于评估和比较多个端侧大语言模型（LLM）运行时性能的测试框架和展示平台。
+Measure text generation in the browser on your own machine. The first verified measurement path is **Wllama 4.0.0 / WebAssembly in Chromium**. WebLLM, Transformers.js, and MediaPipe are still experimental adapters and do not publish results.
 
-[English](#english) | [中文](#chinese)
+## Run it
 
-## 中文
+Use Node.js 24 and pnpm 11.25.0.
 
-### 项目概述
-
-本项目旨在提供对多个端侧LLM运行时的性能测试，并维护一个展示站点，以帮助开发人员选择合适的端侧运行时。通过自动化测试和详细的性能指标收集，为开发者提供客观的性能数据参考。
-
-### 仓库结构
-
-```
-web-llm-executor-arena/
-├── automation/              # 浏览器自动化测试脚本
-│   ├── tests/              # Playwright 测试用例
-│   ├── fixtures/           # 测试固件和辅助函数
-│   └── config/             # 测试配置文件
-├── results/                # 历史测试结果数据
-│   ├── raw/               # 原始测试数据（JSON）
-│   └── processed/         # 处理后的数据
-├── website/               # Astro + TailwindCSS 展示站点
-│   ├── src/              # 源代码
-│   │   ├── pages/        # 页面
-│   │   ├── components/   # 组件
-│   │   └── layouts/      # 布局
-│   └── public/           # 静态资源
-├── docs/                 # 项目文档
-└── scripts/              # 工具脚本
+```sh
+pnpm install --frozen-lockfile
+pnpm --dir automation exec playwright install chromium
+pnpm test                     # Two browser smoke checks; no model download or measurements
+pnpm benchmark                # Wllama measurement; first run downloads ~676 MB
+pnpm process:results          # Validate, aggregate and export measured data
+pnpm build                    # Type-check and build the static website
+pnpm --dir website preview   # Inspect the local website
 ```
 
-### 测试的运行时
+On Linux, use Playwright's `install --with-deps chromium` if browser system libraries are missing. Set `ARENA_CHROMIUM_EXECUTABLE` to use an installed Chromium binary instead.
 
-| 运行时 | 版本 | 仓库链接 |
-|--------|------|----------|
-| @wllama/wllama | Latest | https://github.com/ngxson/wllama |
-| @mlc-ai/web-llm | Latest | https://github.com/mlc-ai/web-llm |
-| @huggingface/transformers | Latest | https://huggingface.co/docs/transformers.js/index |
-| @mediapipe/tasks-genai | Latest | https://ai.google.dev/edge/mediapipe/solutions/genai/llm_inference/web_js |
+The benchmark uses the [pinned Qwen2.5-0.5B-Instruct Q8_0 GGUF](https://huggingface.co/Qwen/Qwen2.5-0.5B-Instruct-GGUF/blob/6dd44a1fb35d11b5d1b28902876ce3cc9e882d0e/qwen2.5-0.5b-instruct-q8_0.gguf). The runner verifies its SHA-256 and passes a local file to the browser. Subsequent runs reuse `results/models/`; set `ARENA_WLLAMA_MODEL_PATH` to a previously downloaded copy of that exact file if automatic download is unavailable. Model bytes and generated results are ignored by Git; the benchmark doesn't upload either.
 
-### 测试模型
+For a fast real-runtime check without downloading Qwen, set `ARENA_WLLAMA_FIXTURE` to the absolute path of a small generative GGUF you already have and run `pnpm benchmark`. This runs the same browser adapter but never writes a benchmark result under the canonical Qwen name.
 
-所有运行时使用 **Qwen2.5-0.5B-Instruct** 模型的不同量化版本以确保公平比较。
+## Interpreting results
 
-| 运行时 | q0f32 模型 | q8 模型 |
-|--------|-----------|---------|
-| @wllama/wllama | - | [qwen2.5-0.5b-instruct-q8_0.gguf](https://huggingface.co/Qwen/Qwen2.5-0.5B-Instruct-GGUF/blob/main/qwen2.5-0.5b-instruct-q8_0.gguf) |
-| @mlc-ai/web-llm | [Qwen2.5-0.5B-Instruct-q0f32-MLC](https://huggingface.co/mlc-ai/Qwen2.5-0.5B-Instruct-q0f32-MLC) | - |
-| @huggingface/transformers | [model.onnx](https://huggingface.co/onnx-community/Qwen2.5-0.5B-Instruct/blob/main/onnx/model.onnx) | [model_uint8.onnx](https://huggingface.co/onnx-community/Qwen2.5-0.5B-Instruct/blob/main/onnx/model_uint8.onnx) |
-| @mediapipe/tasks-genai | [Qwen2.5-0.5B-Instruct_seq128_f32_ekv1280.tflite](https://huggingface.co/litert-community/Qwen2.5-0.5B-Instruct/blob/main/Qwen2.5-0.5B-Instruct_seq128_f32_ekv1280.tflite) | [Qwen2.5-0.5B-Instruct_seq128_q8_ekv1280.tflite](https://huggingface.co/litert-community/Qwen2.5-0.5B-Instruct/blob/main/Qwen2.5-0.5B-Instruct_seq128_q8_ekv1280.tflite) |
+- **Model initialization** measures the runtime loading the weights from a browser Blob. Artifact transfer is excluded.
+- **Time to first visible output** starts at the generation request and ends at the first nonempty streamed text; it need not coincide with an individual token.
+- **Native decode rate** is reported by the Wllama decoder. The harness never counts stream chunks or words as tokens. The configured token cap is not used as the actual generated count.
+- `results/raw/` stores successful measurements. `results/processed/` stores cohort statistics and CSV/Markdown exports. Old scaffold metrics and mocks are not aggregated. Cohorts keep model, browser, runtime, host configuration, and scenario separate; they are not an overall ranking.
+- The site shows an explicit empty state until data is available. It never substitutes example numbers.
 
-### 测试记录的信息
+Run `pnpm test:results` for result-loading, empty-state, grouping, and export checks. `pnpm --dir automation typecheck` checks the measurement harness.
 
-#### 环境信息
-- **平台**: Windows, macOS, Linux
-- **浏览器**: 类型（Chrome, Firefox, Safari, Edge）和版本
-- **硬件并发性**: `navigator.hardwareConcurrency`
-- **内存**: 可用内存信息
-
-#### 加速技术支持
-- **WASM SIMD**: 是否启用
-- **WebGPU**: 是否启用，GPU 型号、驱动版本、内存
-- **WebNN**: 是否启用，NPU/GPU 信息
-
-#### 模型信息
-- 模型名称
-- 量化方式（q0f32, q8, etc.）
-- 文件大小（MB）
-- 参数量
-
-#### 运行时信息
-- 运行时名称和版本
-- SIMD 支持和启用状态
-- WebGPU 支持和启用状态
-- WebNN 支持和启用状态
-
-#### 性能指标
-- **加载时间**: 模型加载耗时（ms）
-- **首次推理时间** (TTFT): Time to First Token（ms）
-- **推理速度**: Tokens per second
-- **内存使用**: 峰值内存占用（MB）
-- **准确性**: 输出质量评估（可选）
-
-### 运行时技术支持矩阵
-
-详见 [RUNTIME_SUPPORT.md](./docs/RUNTIME_SUPPORT.md)
-
-### 快速开始
-
-#### 先决条件
-
-- Node.js 18+
-- pnpm（推荐）或 npm
-
-#### 安装
-
-```bash
-# 克隆仓库
-git clone https://github.com/KotoriK/web-llm-executor-arena.git
-cd web-llm-executor-arena
-
-# 安装依赖
-pnpm install
-
-# 安装 Playwright 浏览器
-pnpm exec playwright install
-```
-
-#### 运行测试
-
-```bash
-# 运行所有测试
-pnpm test
-
-# 运行特定运行时的测试
-pnpm test:wllama
-pnpm test:webllm
-pnpm test:transformers
-pnpm test:mediapipe
-```
-
-#### 启动网站
-
-```bash
-cd website
-pnpm dev
-```
-
-访问 http://localhost:4321 查看结果展示。
-
-### 贡献
-
-欢迎贡献！请查看 [CONTRIBUTING.md](./CONTRIBUTING.md) 了解详情。
-
-### 路线图
-
-- [x] 项目初始化和文档完善
-- [ ] 设置自动化测试框架（Playwright）
-- [ ] 实现各运行时的测试用例
-- [ ] 创建结果数据存储结构
-- [ ] 开发展示网站（Astro + TailwindCSS）
-- [ ] 设置 CI/CD 自动化测试
-- [ ] 添加更多模型支持
-- [ ] 实现性能趋势分析
-- [ ] 添加用户提交的测试结果
-
-### 许可证
-
-MIT License - 详见 [LICENSE](./LICENSE) 文件
-
----
-
-## English
-
-### Project Overview
-
-This project aims to provide performance testing for multiple client-side LLM runtimes and maintain a showcase website to help developers choose the right client-side runtime. Through automated testing and detailed performance metrics collection, it provides objective performance data for developers.
-
-### Repository Structure
-
-```
-web-llm-executor-arena/
-├── automation/              # Browser automation test scripts
-│   ├── tests/              # Playwright test cases
-│   ├── fixtures/           # Test fixtures and helpers
-│   └── config/             # Test configuration
-├── results/                # Historical test results
-│   ├── raw/               # Raw test data (JSON)
-│   └── processed/         # Processed data
-├── website/               # Astro + TailwindCSS showcase site
-│   ├── src/              # Source code
-│   │   ├── pages/        # Pages
-│   │   ├── components/   # Components
-│   │   └── layouts/      # Layouts
-│   └── public/           # Static assets
-├── docs/                 # Project documentation
-└── scripts/              # Utility scripts
-```
-
-### Tested Runtimes
-
-| Runtime | Version | Repository |
-|---------|---------|------------|
-| @wllama/wllama | Latest | https://github.com/ngxson/wllama |
-| @mlc-ai/web-llm | Latest | https://github.com/mlc-ai/web-llm |
-| @huggingface/transformers | Latest | https://huggingface.co/docs/transformers.js/index |
-| @mediapipe/tasks-genai | Latest | https://ai.google.dev/edge/mediapipe/solutions/genai/llm_inference/web_js |
-
-### Test Models
-
-All runtimes use different quantized versions of the **Qwen2.5-0.5B-Instruct** model to ensure fair comparison.
-
-### Recorded Test Information
-
-#### Environment Information
-- **Platform**: Windows, macOS, Linux
-- **Browser**: Type and version
-- **Hardware Concurrency**: `navigator.hardwareConcurrency`
-- **Memory**: Available memory information
-
-#### Acceleration Technology Support
-- **WASM SIMD**: Enabled status
-- **WebGPU**: Enabled status, GPU model, driver version, memory
-- **WebNN**: Enabled status, NPU/GPU information
-
-#### Model Information
-- Model name
-- Quantization method
-- File size (MB)
-- Parameter count
-
-#### Runtime Information
-- Runtime name and version
-- SIMD support and status
-- WebGPU support and status
-- WebNN support and status
-
-#### Performance Metrics
-- **Load Time**: Model loading time (ms)
-- **TTFT**: Time to First Token (ms)
-- **Inference Speed**: Tokens per second
-- **Memory Usage**: Peak memory usage (MB)
-- **Accuracy**: Output quality assessment (optional)
-
-### Runtime Technology Support Matrix
-
-See [RUNTIME_SUPPORT.md](./docs/RUNTIME_SUPPORT.md)
-
-### Quick Start
-
-#### Prerequisites
-
-- Node.js 18+
-- pnpm (recommended) or npm
-
-#### Installation
-
-```bash
-# Clone repository
-git clone https://github.com/KotoriK/web-llm-executor-arena.git
-cd web-llm-executor-arena
-
-# Install dependencies
-pnpm install
-
-# Install Playwright browsers
-pnpm exec playwright install
-```
-
-#### Run Tests
-
-```bash
-# Run all tests
-pnpm test
-
-# Run tests for specific runtime
-pnpm test:wllama
-pnpm test:webllm
-pnpm test:transformers
-pnpm test:mediapipe
-```
-
-#### Start Website
-
-```bash
-cd website
-pnpm dev
-```
-
-Visit http://localhost:4321 to view the results showcase.
-
-### Contributing
-
-Contributions welcome! See [CONTRIBUTING.md](./CONTRIBUTING.md) for details.
-
-### Roadmap
-
-- [x] Project initialization and documentation
-- [ ] Set up automation testing framework (Playwright)
-- [ ] Implement test cases for each runtime
-- [ ] Create result data storage structure
-- [ ] Develop showcase website (Astro + TailwindCSS)
-- [ ] Set up CI/CD automated testing
-- [ ] Add more model support
-- [ ] Implement performance trend analysis
-- [ ] Add user-submitted test results
-
-### License
-
-MIT License - See [LICENSE](./LICENSE) file for details
+The experimental adapters can be exercised individually with `pnpm test:webllm`, `pnpm test:transformers`, and `pnpm test:mediapipe`. They require their own compatible browser/WebGPU and artifacts. Their timings have not been standardized with Wllama, so they are not used in the measured dataset.

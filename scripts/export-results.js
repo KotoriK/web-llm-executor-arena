@@ -71,6 +71,9 @@ function exportToCSV(data) {
   
   const headers = [
     'Runtime',
+    'Version',
+    'Browser',
+    'Platform',
     'Backend',
     'Quantization',
     'Test Count',
@@ -82,6 +85,9 @@ function exportToCSV(data) {
   
   const rows = data.comparison.map(item => [
     item.runtime,
+    item.version,
+    item.browser,
+    item.platform,
     item.backend,
     item.quantization,
     item.testCount,
@@ -93,7 +99,7 @@ function exportToCSV(data) {
   
   const csv = [
     headers.join(','),
-    ...rows.map(row => row.join(','))
+    ...rows.map(row => row.map(value => '"' + String(value ?? '').replaceAll('"', '""') + '"').join(','))
   ].join('\n');
   
   return csv;
@@ -109,6 +115,9 @@ function exportDetailedStatsToCSV(data) {
   
   const headers = [
     'Runtime',
+    'Version',
+    'Browser',
+    'Platform',
     'Backend',
     'Model',
     'Quantization',
@@ -126,6 +135,9 @@ function exportDetailedStatsToCSV(data) {
   
   const rows = data.aggregated.map(item => [
     item.runtime,
+    item.version,
+    item.browser,
+    item.platform,
     item.backend,
     item.model,
     item.quantization,
@@ -143,7 +155,7 @@ function exportDetailedStatsToCSV(data) {
   
   const csv = [
     headers.join(','),
-    ...rows.map(row => row.join(','))
+    ...rows.map(row => row.map(value => '"' + String(value ?? '').replaceAll('"', '""') + '"').join(','))
   ].join('\n');
   
   return csv;
@@ -167,17 +179,12 @@ function exportToMarkdown(data) {
   lines.push('## Summary\n');
   lines.push(`- **Total Results**: ${data.summary.totalResults}`);
   lines.push(`- **Runtimes Tested**: ${data.summary.runtimesTested}`);
-  lines.push(`- **Date Range**: ${new Date(data.summary.dateRange.first).toLocaleDateString()} - ${new Date(data.summary.dateRange.last).toLocaleDateString()}\n`);
-  
-  // Top Performers
-  lines.push('## 🏆 Top Performers\n');
-  lines.push('| Metric | Runtime | Backend | Value |');
-  lines.push('|--------|---------|---------|-------|');
-  
-  const top = data.summary.topPerformers;
-  lines.push(`| Fastest Tokens/sec | ${top.fastestTokensPerSecond.runtime} | ${top.fastestTokensPerSecond.backend} | ${top.fastestTokensPerSecond.avgTokensPerSecond?.toFixed(2) || 'N/A'} t/s |`);
-  lines.push(`| Fastest TTFT | ${top.fastestTTFT.runtime} | ${top.fastestTTFT.backend} | ${top.fastestTTFT.avgTTFT?.toFixed(2) || 'N/A'} ms |`);
-  lines.push(`| Fastest Load | ${top.fastestLoad.runtime} | ${top.fastestLoad.backend} | ${(top.fastestLoad.avgLoadTime / 1000)?.toFixed(2) || 'N/A'} s |`);
+  if (data.summary.dateRange) {
+    const { first, last } = data.summary.dateRange;
+    lines.push(`- **Date Range**: ${new Date(first).toLocaleDateString()} - ${new Date(last).toLocaleDateString()}`);
+  }
+  lines.push('');
+  lines.push('Hardware, browser, and model settings can differ between rows. These are not global rankings.');
   lines.push('');
   
   // Comparison Table
@@ -203,7 +210,7 @@ function exportToMarkdown(data) {
       lines.push(`### ${agg.runtime} (${agg.backend}, ${agg.quantization})\n`);
       lines.push(`**Model**: ${agg.model}  `);
       lines.push(`**Tests**: ${agg.testCount}  `);
-      lines.push(`**Environments**: ${agg.environments.platforms.join(', ')}\n`);
+      lines.push(`**Environments**: ${agg.browser + ' · ' + agg.platform}\n`);
       
       lines.push('#### Performance Metrics\n');
       
@@ -299,7 +306,7 @@ async function main() {
         console.log(`⚠️  Unknown format: ${format}`);
       }
     } catch (error) {
-      console.error(`❌ Failed to export ${format}: ${error.message}`);
+      throw new Error(`Failed to export ${format}`, { cause: error });
     }
   }
   

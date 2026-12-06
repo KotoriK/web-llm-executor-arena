@@ -2,7 +2,6 @@ import { test, expect } from '@playwright/test';
 import { collectBrowserInfo } from '../fixtures/browser-info.js';
 import { models } from '../config/models.config.js';
 import { scenarios } from '../config/test-scenarios.js';
-import { saveTestResult, generateUUID } from '../fixtures/result-saver.js';
 
 /**
  * Unified runtime test suite
@@ -17,12 +16,6 @@ interface RuntimeTestConfig {
 }
 
 const runtimeConfigs: RuntimeTestConfig[] = [
-  {
-    name: 'wllama',
-    path: '/wllama',
-    modelKey: 'q8',
-    quantization: 'q8_0',
-  },
   {
     name: 'webllm',
     path: '/webllm',
@@ -126,50 +119,8 @@ for (const runtime of runtimeConfigs) {
       expect(typeof output).toBe('string');
       expect(output.length).toBeGreaterThan(0);
       
-      // Save test result
-      const testResult = {
-        meta: {
-          testId: generateUUID(),
-          timestamp: new Date().toISOString(),
-          version: '1.0.0',
-        },
-        environment: envInfo,
-        runtime: {
-          name: runtimeInfo.name,
-          version: runtimeInfo.version,
-          backend: runtimeInfo.backend,
-        },
-        model: {
-          name: 'Qwen2.5-0.5B-Instruct',
-          quantization: runtime.quantization,
-          size: modelConfig.size,
-          parameters: '0.5B',
-        },
-        performance: {
-          loadTime: metrics.loadTime,
-          ttft: metrics.ttft,
-          tokensPerSecond: metrics.tokensPerSecond,
-          peakMemory: metrics.peakMemory,
-        },
-        testScenario: {
-          name: scenario.name,
-          prompt: scenario.prompt,
-          maxTokens: scenario.maxTokens,
-          temperature: scenario.temperature,
-        },
-        outputs: [
-          {
-            prompt: scenario.prompt,
-            response: output,
-            tokenCount: scenario.maxTokens,
-          },
-        ],
-      };
-      
-      console.log('\nSaving test result...');
-      const filepath = await saveTestResult(testResult);
-      console.log(`✓ Result saved to: ${filepath}`);
-      
+      console.log('Experimental adapter: no publishable metrics written.');
+
       // Cleanup
       console.log('\nCleaning up...');
       await page.evaluate(() => {

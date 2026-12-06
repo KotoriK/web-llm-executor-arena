@@ -4,17 +4,18 @@
   "description": "Automated testing framework for LLM runtime performance benchmarking",
   "type": "module",
   "scripts": {
-    "test": "playwright test tests/runtime.test.ts",
-    "test:all": "playwright test",
-    "test:demo": "playwright test tests/demo.test.ts",
-    "test:wllama": "playwright test tests/wllama.test.ts",
-    "test:webllm": "playwright test tests/webllm.test.ts",
-    "test:transformers": "playwright test tests/transformers.test.ts",
-    "test:mediapipe": "playwright test tests/mediapipe.test.ts",
-    "test:unified": "playwright test tests/runtime.test.ts",
-    "test:headed": "playwright test --headed",
-    "test:debug": "playwright test --debug",
-    "serve": "http-server test-pages -p 3000 -c-1 --cors"
+    "test": "playwright test -c config/playwright.config.ts tests/demo.test.ts --project=chromium",
+    "test:all": "node --use-env-proxy ../scripts/prepare-wllama-model.js && playwright test -c config/playwright.config.ts tests/demo.test.ts tests/wllama.test.ts tests/runtime.test.ts",
+    "test:demo": "playwright test -c config/playwright.config.ts tests/demo.test.ts --project=chromium",
+    "test:wllama": "node --use-env-proxy ../scripts/prepare-wllama-model.js && playwright test -c config/playwright.config.ts tests/wllama.test.ts --project=chromium",
+    "test:webllm": "playwright test -c config/playwright.config.ts tests/runtime.test.ts --grep \"^webllm Runtime Tests\"",
+    "test:transformers": "playwright test -c config/playwright.config.ts tests/runtime.test.ts --grep \"^transformers Runtime Tests\"",
+    "test:mediapipe": "playwright test -c config/playwright.config.ts tests/runtime.test.ts --grep \"^mediapipe Runtime Tests\"",
+    "test:unified": "playwright test -c config/playwright.config.ts tests/runtime.test.ts",
+    "test:headed": "playwright test -c config/playwright.config.ts tests/demo.test.ts --project=chromium --headed",
+    "test:debug": "playwright test -c config/playwright.config.ts tests/demo.test.ts --project=chromium --debug",
+    "serve": "vite test-pages --config config/vite.config.ts",
+    "typecheck": "tsc --noEmit"
   },
   "keywords": [
     "playwright",
@@ -28,9 +29,7 @@
   "devDependencies": {
     "@playwright/test": "^1.40.0",
     "@types/node": "^20.10.0",
-    "typescript": "^5.3.0"
-  },
-  "dependencies": {
-    "http-server": "^14.1.1"
+    "typescript": "^5.3.0",
+    "vite": "^5.4.0"
   }
 }

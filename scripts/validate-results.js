@@ -38,6 +38,9 @@ async function validateFile(filePath, schema) {
   try {
     const content = await fs.readFile(filePath, 'utf-8');
     const data = JSON.parse(content);
+    if (data?.meta?.version === '1.0.0' || data?.runtime?.name === 'demo') {
+      return { file: path.basename(filePath), skipped: true };
+    }
     
     const validate = ajv.compile(schema);
     const valid = validate(data);
@@ -121,9 +124,13 @@ async function main() {
   // Display results
   let validCount = 0;
   let invalidCount = 0;
+  let skippedCount = 0;
   
   for (const result of results) {
-    if (result.valid) {
+    if (result.skipped) {
+      skippedCount++;
+      console.log(`⏭️  ${result.file} (legacy/demo metrics excluded)`);
+    } else if (result.valid) {
       validCount++;
       console.log(`✅ ${result.file}`);
     } else {
@@ -145,7 +152,7 @@ async function main() {
   console.log(`Total files:   ${results.length}`);
   console.log(`Valid:         ${validCount} ✅`);
   console.log(`Invalid:       ${invalidCount} ❌`);
-  console.log(`Success rate:  ${((validCount / results.length) * 100).toFixed(1)}%`);
+  console.log(`Skipped:       ${skippedCount}`);
   
   // Exit with error if any files are invalid
   if (invalidCount > 0) {

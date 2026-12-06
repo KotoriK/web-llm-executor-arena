@@ -1,316 +1,109 @@
 #!/usr/bin/env node
 
-/**
- * Result Aggregation Script
- * Aggregates multiple test results into summary statistics
- * 
- * Usage:
- *   node scripts/aggregate-results.js
- *   node scripts/aggregate-results.js --input results/raw --output results/processed
- */
+import { readdir, mkdir, readFile, writeFile } from 'node:fs/promises';
+import { resolve, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { parseArgs } from 'node:util';
+import Ajv from 'ajv';
+import addFormats from 'ajv-formats';
 
-import { promises as fs } from 'fs';
-import path from 'path';
-import { fileURLToPath } from 'url';
+const workspace = fileURLToPath(new URL('../', import.meta.url));
+const { values } = parseArgs({ options: { input: { type: 'string' }, output: { type: 'string' } } });
+const input = resolve(values.input ?? join(workspace, 'results/raw'));
+const output = resolve(values.output ?? join(workspace, 'results/processed'));
 
-const __filename = fileURLToPath(import.meta.url);
-const __dirname = path.dirname(__filename);
-
-/**
- * Parse command line arguments
- */
-function parseArgs() {
-  const args = process.argv.slice(2);
-  const options = {
-    input: path.join(__dirname, '../results/raw'),
-    output: path.join(__dirname, '../results/processed'),
-  };
-  
-  for (let i = 0; i < args.length; i++) {
-    if (args[i] === '--input' && args[i + 1]) {
-      options.input = args[i + 1];
-      i++;
-    } else if (args[i] === '--output' && args[i + 1]) {
-      options.output = args[i + 1];
-      i++;
-    }
+async function* jsonFiles(dir) {
+  let entries;
+  try {
+    entries = await readdir(dir, { withFileTypes: true });
+  } catch (error) {
+    if (error.code === 'ENOENT' && dir === input) return;
+    throw error;
   }
-  
-  return options;
+  for (const entry of entries) {
+    const file = join(dir, entry.name);
+    if (entry.isDirectory()) yield* jsonFiles(file);
+    else if (entry.isFile() && entry.name.endsWith('.json')) yield file;
+  }
 }
 
-/**
- * Find all JSON files in a directory
- */
-async function findJsonFiles(dirPath) {
-  const files = [];
-  
-  async function walk(dir) {
-    try {
-      const entries = await fs.readdir(dir, { withFileTypes: true });
-      
-      for (const entry of entries) {
-        const fullPath = path.join(dir, entry.name);
-        
-        if (entry.isDirectory()) {
-          await walk(fullPath);
-        } else if (entry.isFile() && entry.name.endsWith('.json')) {
-          files.push(fullPath);
-        }
-      }
-    } catch (error) {
-      // Directory doesn't exist or can't be read
-      return;
-    }
-  }
-  
-  await walk(dirPath);
-  return files;
-}
-
-/**
- * Load all test results
- */
-async function loadResults(files) {
-  const results = [];
-  
-  for (const file of files) {
-    try {
-      const content = await fs.readFile(file, 'utf-8');
-      const data = JSON.parse(content);
-      results.push(data);
-    } catch (error) {
-      console.warn(`⚠️  Failed to load ${path.basename(file)}: ${error.message}`);
-    }
-  }
-  
-  return results;
-}
-
-/**
- * Calculate statistics for an array of numbers
- */
-function calculateStats(numbers) {
-  if (numbers.length === 0) return null;
-  
+function stats(numbers) {
   const sorted = [...numbers].sort((a, b) => a - b);
-  const sum = numbers.reduce((a, b) => a + b, 0);
-  const mean = sum / numbers.length;
-  
-  // Calculate variance and standard deviation
-  const variance = numbers.reduce((acc, val) => acc + Math.pow(val - mean, 2), 0) / numbers.length;
-  const stdDev = Math.sqrt(variance);
-  
+  const mean = sorted.reduce((sum, value) => sum + value, 0) / sorted.length;
+  const quantile = (q) => {
+    const index = q * (sorted.length - 1);
+    const lo = Math.floor(index);
+    return sorted[lo] + (sorted[Math.ceil(index)] - sorted[lo]) * (index - lo);
+  };
   return {
-    count: numbers.length,
-    min: Math.min(...numbers),
-    max: Math.max(...numbers),
-    mean: mean,
-    median: sorted[Math.floor(sorted.length / 2)],
-    stdDev: stdDev,
-    p50: sorted[Math.floor(sorted.length * 0.50)],
-    p90: sorted[Math.floor(sorted.length * 0.90)],
-    p95: sorted[Math.floor(sorted.length * 0.95)],
-    p99: sorted[Math.floor(sorted.length * 0.99)],
+    count: sorted.length, mean, median: quantile(.5), min: sorted[0], max: sorted.at(-1),
+    stdDev: Math.sqrt(sorted.reduce((sum, value) => sum + (value - mean) ** 2, 0) / sorted.length),
+    p50: quantile(.5), p90: quantile(.9), p95: quantile(.95), p99: quantile(.99),
   };
 }
 
-/**
- * Group results by runtime and model
- */
-function groupResults(results) {
-  const grouped = {};
-  
-  for (const result of results) {
-    const key = `${result.runtime.name}_${result.model.quantization}`;
-    
-    if (!grouped[key]) {
-      grouped[key] = {
-        runtime: result.runtime.name,
-        backend: result.runtime.backend,
-        model: result.model.name,
-        quantization: result.model.quantization,
-        results: []
-      };
-    }
-    
-    grouped[key].results.push(result);
+const ajv = new Ajv({ allErrors: true, strict: false });
+addFormats(ajv);
+const validate = ajv.compile(JSON.parse(await readFile(join(workspace, 'results/schema.json'), 'utf8')));
+const groups = new Map();
+const measured = [];
+const ids = new Set();
+let excluded = 0;
+
+for await (const file of jsonFiles(input)) {
+  const row = JSON.parse(await readFile(file, 'utf8'));
+  // Old runs included mock token counts, incompatible timings, and fabricated
+  // smoke data. Never merge them into measured results.
+  if (row?.meta?.version === '1.0.0' || row?.runtime?.name === 'demo') {
+    excluded++;
+    continue;
   }
-  
-  return Object.values(grouped);
+  if (!validate(row)) throw new Error(`${file}: ${ajv.errorsText(validate.errors)}`);
+  if (row.meta.version !== '1.1.0') throw new Error(`${file}: unsupported metrics version`);
+  if (row.errors?.length || ids.has(row.meta.testId)) { excluded++; continue; }
+  ids.add(row.meta.testId);
+  const { runtime, model, testScenario, environment, meta, performance } = row;
+  const context = {
+    runtime: runtime.name, version: runtime.version, backend: runtime.backend,
+    model: model.name, quantization: model.quantization, modelBytes: model.size,
+    browser: `${environment.browser.name} ${environment.browser.version}`,
+    platform: [environment.platform.os, environment.platform.version, environment.platform.arch].filter(Boolean).join(' '),
+    hardware: environment.hardware, gpu: environment.gpu,
+    scenario: testScenario,
+    configuration: runtime.configuration,
+  };
+  const key = JSON.stringify(context);
+  const group = groups.get(key) ?? { context, rows: [] };
+  groups.set(key, group);
+  group.rows.push({ timestamp: meta.timestamp, performance });
+  measured.push(row);
 }
 
-/**
- * Aggregate performance metrics
- */
-function aggregateGroup(group) {
-  const loadTimes = [];
-  const ttfts = [];
-  const tokensPerSecond = [];
-  const peakMemories = [];
-  
-  for (const result of group.results) {
-    loadTimes.push(result.performance.loadTime);
-    ttfts.push(result.performance.ttft);
-    tokensPerSecond.push(result.performance.tokensPerSecond);
-    if (result.performance.peakMemory) {
-      peakMemories.push(result.performance.peakMemory);
-    }
-  }
-  
+const aggregated = [...groups.values()].map(({ context, rows }) => {
+  rows.sort((a, b) => Date.parse(a.timestamp) - Date.parse(b.timestamp));
   return {
-    runtime: group.runtime,
-    backend: group.backend,
-    model: group.model,
-    quantization: group.quantization,
-    testCount: group.results.length,
+    ...context, testCount: rows.length,
     performance: {
-      loadTime: calculateStats(loadTimes),
-      ttft: calculateStats(ttfts),
-      tokensPerSecond: calculateStats(tokensPerSecond),
-      peakMemory: peakMemories.length > 0 ? calculateStats(peakMemories) : null,
+      loadTime: stats(rows.map(r => r.performance.loadTime)),
+      ttft: stats(rows.map(r => r.performance.ttft)),
+      tokensPerSecond: stats(rows.map(r => r.performance.tokensPerSecond)),
+      peakMemory: null,
     },
-    environments: extractEnvironmentInfo(group.results),
-    firstTest: group.results[0].meta.timestamp,
-    lastTest: group.results[group.results.length - 1].meta.timestamp,
+    firstTest: rows[0].timestamp, lastTest: rows.at(-1).timestamp,
   };
-}
-
-/**
- * Extract unique environment information
- */
-function extractEnvironmentInfo(results) {
-  const browsers = new Set();
-  const platforms = new Set();
-  const backends = new Set();
-  
-  for (const result of results) {
-    browsers.add(`${result.environment.browser.name} ${result.environment.browser.version}`);
-    platforms.add(`${result.environment.platform.os} ${result.environment.platform.arch}`);
-    backends.add(result.runtime.backend);
-  }
-  
-  return {
-    browsers: Array.from(browsers),
-    platforms: Array.from(platforms),
-    backends: Array.from(backends),
-  };
-}
-
-/**
- * Generate runtime comparison
- */
-function generateComparison(aggregated) {
-  return aggregated.map(agg => ({
-    runtime: agg.runtime,
-    backend: agg.backend,
-    quantization: agg.quantization,
-    testCount: agg.testCount,
-    avgLoadTime: agg.performance.loadTime?.mean,
-    avgTTFT: agg.performance.ttft?.mean,
-    avgTokensPerSecond: agg.performance.tokensPerSecond?.mean,
-    avgPeakMemory: agg.performance.peakMemory?.mean,
-  })).sort((a, b) => (b.avgTokensPerSecond || 0) - (a.avgTokensPerSecond || 0));
-}
-
-/**
- * Main aggregation function
- */
-async function main() {
-  const options = parseArgs();
-  
-  console.log('📊 Result Aggregation Script');
-  console.log('='.repeat(50));
-  console.log(`Input:  ${options.input}`);
-  console.log(`Output: ${options.output}\n`);
-  
-  // Find all result files
-  console.log('🔍 Finding result files...');
-  const files = await findJsonFiles(options.input);
-  console.log(`Found ${files.length} result files\n`);
-  
-  if (files.length === 0) {
-    console.log('⚠️  No result files found. Run some tests first!');
-    return;
-  }
-  
-  // Load all results
-  console.log('📥 Loading results...');
-  const results = await loadResults(files);
-  console.log(`Loaded ${results.length} valid results\n`);
-  
-  if (results.length === 0) {
-    console.log('❌ No valid results to aggregate');
-    return;
-  }
-  
-  // Group and aggregate
-  console.log('📊 Aggregating results...');
-  const grouped = groupResults(results);
-  const aggregated = grouped.map(aggregateGroup);
-  const comparison = generateComparison(aggregated);
-  
-  // Ensure output directory exists
-  await fs.mkdir(options.output, { recursive: true });
-  
-  // Save aggregated data
-  const aggregatedPath = path.join(options.output, 'aggregated.json');
-  await fs.writeFile(
-    aggregatedPath,
-    JSON.stringify(aggregated, null, 2),
-    'utf-8'
-  );
-  console.log(`✅ Saved: ${aggregatedPath}`);
-  
-  // Save comparison data
-  const comparisonPath = path.join(options.output, 'comparison.json');
-  await fs.writeFile(
-    comparisonPath,
-    JSON.stringify(comparison, null, 2),
-    'utf-8'
-  );
-  console.log(`✅ Saved: ${comparisonPath}`);
-  
-  // Save summary
-  const summary = {
-    generatedAt: new Date().toISOString(),
-    totalResults: results.length,
-    runtimesTested: aggregated.length,
-    dateRange: {
-      first: results[0].meta.timestamp,
-      last: results[results.length - 1].meta.timestamp,
-    },
-    topPerformers: {
-      fastestTokensPerSecond: comparison[0],
-      fastestTTFT: [...comparison].sort((a, b) => (a.avgTTFT || Infinity) - (b.avgTTFT || Infinity))[0],
-      fastestLoad: [...comparison].sort((a, b) => (a.avgLoadTime || Infinity) - (b.avgLoadTime || Infinity))[0],
-    }
-  };
-  
-  const summaryPath = path.join(options.output, 'summary.json');
-  await fs.writeFile(
-    summaryPath,
-    JSON.stringify(summary, null, 2),
-    'utf-8'
-  );
-  console.log(`✅ Saved: ${summaryPath}`);
-  
-  // Display summary
-  console.log('\n' + '='.repeat(50));
-  console.log('📊 Aggregation Summary');
-  console.log('='.repeat(50));
-  console.log(`Total results:     ${results.length}`);
-  console.log(`Runtimes tested:   ${aggregated.length}`);
-  console.log(`\n🏆 Top Performers:`);
-  console.log(`Fastest tokens/sec: ${summary.topPerformers.fastestTokensPerSecond.runtime} (${summary.topPerformers.fastestTokensPerSecond.avgTokensPerSecond?.toFixed(2)} t/s)`);
-  console.log(`Fastest TTFT:       ${summary.topPerformers.fastestTTFT.runtime} (${summary.topPerformers.fastestTTFT.avgTTFT?.toFixed(2)} ms)`);
-  console.log(`Fastest load:       ${summary.topPerformers.fastestLoad.runtime} (${(summary.topPerformers.fastestLoad.avgLoadTime / 1000)?.toFixed(2)} s)`);
-  
-  console.log('\n✅ Aggregation complete!');
-}
-
-main().catch(err => {
-  console.error('❌ Error:', err.message);
-  console.error(err.stack);
-  process.exit(1);
 });
+const comparison = aggregated.map(({ performance, ...context }) => ({
+  ...context, avgLoadTime: performance.loadTime.mean, avgTTFT: performance.ttft.mean,
+  avgTokensPerSecond: performance.tokensPerSecond.mean,
+}));
+const timestamps = measured.map(row => row.meta.timestamp).sort((a, b) => Date.parse(a) - Date.parse(b));
+const summary = {
+  generatedAt: new Date().toISOString(), totalResults: measured.length,
+  runtimesTested: new Set(measured.map(row => row.runtime.name)).size,
+  dateRange: timestamps.length ? { first: timestamps[0], last: timestamps.at(-1) } : null,
+};
+await mkdir(output, { recursive: true });
+for (const [file, data] of Object.entries({ aggregated, comparison, summary })) {
+  await writeFile(join(output, file + '.json'), JSON.stringify(data, null, 2) + '\n');
+}
+console.log(`Aggregated ${measured.length} measurements into ${aggregated.length} cohorts (${excluded} excluded).`);

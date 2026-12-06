@@ -1,165 +1,56 @@
 ---
 import Layout from '../layouts/Layout.astro';
-import { loadAggregatedResults } from '../lib/data';
+import { loadAggregatedResults, describeCohort } from '../lib/data';
 import PercentilesChart from '../components/PercentilesChart.astro';
-import PerformanceChart from '../components/PerformanceChart.astro';
 
 const aggregated = await loadAggregatedResults();
+const metrics = [
+  { key: 'loadTime', label: 'Model initialization (s)', scale: 1000 },
+  { key: 'ttft', label: 'First visible output (ms)', scale: 1 },
+  { key: 'tokensPerSecond', label: 'Native decode rate (tokens/s)', scale: 1 },
+] as const;
 ---
-
-<Layout title="Runtime Comparison - Web LLM Executor Arena" description="Detailed performance comparison of client-side LLM runtimes">
+<Layout title="Runtime Measurements - Web LLM Executor Arena">
   <div class="space-y-8">
-    <!-- Page Header -->
-    <div>
-      <h1 class="text-3xl font-bold text-gray-900 mb-2">Runtime Comparison</h1>
-      <p class="text-gray-600">Comprehensive performance analysis across all tested runtimes</p>
-    </div>
-
-    <!-- Performance Overview -->
-    <div class="bg-white rounded-lg shadow-sm p-8 border border-gray-200">
-      <PerformanceChart 
-        id="comparison-overview" 
-        data={aggregated}
-        title="Performance Overview - All Metrics"
-      />
-    </div>
-
-    <!-- Tokens Per Second Analysis -->
-    <div class="bg-white rounded-lg shadow-sm p-8 border border-gray-200">
-      <PercentilesChart 
-        id="tps-percentiles" 
-        data={aggregated}
-        metric="tokensPerSecond"
-        title="Throughput (Tokens/Second) - Percentile Distribution"
-      />
-      <div class="mt-4 text-sm text-gray-600">
-        <p><strong>Higher is better.</strong> Shows how many tokens are generated per second during inference. P90+ values indicate worst-case scenarios.</p>
-      </div>
-    </div>
-
-    <!-- TTFT Analysis -->
-    <div class="bg-white rounded-lg shadow-sm p-8 border border-gray-200">
-      <PercentilesChart 
-        id="ttft-percentiles" 
-        data={aggregated}
-        metric="ttft"
-        title="Time to First Token (TTFT) - Percentile Distribution"
-      />
-      <div class="mt-4 text-sm text-gray-600">
-        <p><strong>Lower is better.</strong> Measures latency before the first token is generated. Critical for user experience.</p>
-      </div>
-    </div>
-
-    <!-- Load Time Analysis -->
-    <div class="bg-white rounded-lg shadow-sm p-8 border border-gray-200">
-      <PercentilesChart 
-        id="load-percentiles" 
-        data={aggregated}
-        metric="loadTime"
-        title="Model Load Time - Percentile Distribution"
-      />
-      <div class="mt-4 text-sm text-gray-600">
-        <p><strong>Lower is better.</strong> Time required to download and initialize the model. Includes network transfer and compilation time.</p>
-      </div>
-    </div>
-
-    <!-- Detailed Comparison Table -->
-    <div class="bg-white rounded-lg shadow-sm overflow-hidden border border-gray-200">
-      <div class="px-8 py-6 border-b border-gray-200">
-        <h2 class="text-2xl font-bold text-gray-900">Detailed Statistics</h2>
-        <p class="text-sm text-gray-600 mt-1">Mean values with standard deviation and percentiles</p>
-      </div>
-      <div class="overflow-x-auto">
-        <table class="min-w-full divide-y divide-gray-200">
-          <thead class="bg-gray-50">
-            <tr>
-              <th class="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Runtime</th>
-              <th class="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Backend</th>
-              <th class="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Metric</th>
-              <th class="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Mean ± StdDev</th>
-              <th class="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">P50</th>
-              <th class="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">P90</th>
-              <th class="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">P95</th>
-              <th class="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">P99</th>
-            </tr>
-          </thead>
-          <tbody class="bg-white divide-y divide-gray-200">
-            {aggregated.map((item) => (
-              <>
-                <!-- Tokens Per Second -->
-                <tr class="hover:bg-gray-50 transition-colors">
-                  <td class="px-6 py-4 whitespace-nowrap" rowspan="3">
-                    <div class="text-sm font-medium text-gray-900">{item.runtime}</div>
-                    <div class="text-sm text-gray-500">{item.quantization}</div>
-                  </td>
-                  <td class="px-6 py-4 whitespace-nowrap text-sm text-gray-700" rowspan="3">{item.backend}</td>
-                  <td class="px-6 py-4 whitespace-nowrap text-sm font-medium text-gray-700">Tokens/sec</td>
-                  <td class="px-6 py-4 whitespace-nowrap text-sm text-gray-700">
-                    {item.tokensPerSecond.mean.toFixed(1)} ± {item.tokensPerSecond.stdDev.toFixed(1)}
-                  </td>
-                  <td class="px-6 py-4 whitespace-nowrap text-sm text-gray-700">{item.tokensPerSecond.p50.toFixed(1)}</td>
-                  <td class="px-6 py-4 whitespace-nowrap text-sm text-gray-700">{item.tokensPerSecond.p90.toFixed(1)}</td>
-                  <td class="px-6 py-4 whitespace-nowrap text-sm text-gray-700">{item.tokensPerSecond.p95.toFixed(1)}</td>
-                  <td class="px-6 py-4 whitespace-nowrap text-sm text-gray-700">{item.tokensPerSecond.p99.toFixed(1)}</td>
-                </tr>
-                <!-- TTFT -->
-                <tr class="hover:bg-gray-50 transition-colors">
-                  <td class="px-6 py-4 whitespace-nowrap text-sm font-medium text-gray-700">TTFT (ms)</td>
-                  <td class="px-6 py-4 whitespace-nowrap text-sm text-gray-700">
-                    {item.ttft.mean.toFixed(0)} ± {item.ttft.stdDev.toFixed(0)}
-                  </td>
-                  <td class="px-6 py-4 whitespace-nowrap text-sm text-gray-700">{item.ttft.p50.toFixed(0)}</td>
-                  <td class="px-6 py-4 whitespace-nowrap text-sm text-gray-700">{item.ttft.p90.toFixed(0)}</td>
-                  <td class="px-6 py-4 whitespace-nowrap text-sm text-gray-700">{item.ttft.p95.toFixed(0)}</td>
-                  <td class="px-6 py-4 whitespace-nowrap text-sm text-gray-700">{item.ttft.p99.toFixed(0)}</td>
-                </tr>
-                <!-- Load Time -->
-                <tr class="hover:bg-gray-50 transition-colors border-b-2 border-gray-300">
-                  <td class="px-6 py-4 whitespace-nowrap text-sm font-medium text-gray-700">Load (s)</td>
-                  <td class="px-6 py-4 whitespace-nowrap text-sm text-gray-700">
-                    {(item.loadTime.mean / 1000).toFixed(1)} ± {(item.loadTime.stdDev / 1000).toFixed(1)}
-                  </td>
-                  <td class="px-6 py-4 whitespace-nowrap text-sm text-gray-700">{(item.loadTime.p50 / 1000).toFixed(1)}</td>
-                  <td class="px-6 py-4 whitespace-nowrap text-sm text-gray-700">{(item.loadTime.p90 / 1000).toFixed(1)}</td>
-                  <td class="px-6 py-4 whitespace-nowrap text-sm text-gray-700">{(item.loadTime.p95 / 1000).toFixed(1)}</td>
-                  <td class="px-6 py-4 whitespace-nowrap text-sm text-gray-700">{(item.loadTime.p99 / 1000).toFixed(1)}</td>
-                </tr>
-              </>
-            ))}
-          </tbody>
-        </table>
-      </div>
-    </div>
-
-    <!-- Interpretation Guide -->
-    <div class="bg-gray-50 rounded-lg shadow-sm p-6 border border-gray-200">
-      <h3 class="text-lg font-semibold text-gray-900 mb-3">📖 How to Read These Charts</h3>
-      <div class="space-y-3 text-sm text-gray-700">
-        <div>
-          <strong class="text-gray-900">Mean:</strong> Average value across all test runs. Good for overall performance assessment.
-        </div>
-        <div>
-          <strong class="text-gray-900">P50 (Median):</strong> Middle value - 50% of results are better, 50% are worse. More robust than mean.
-        </div>
-        <div>
-          <strong class="text-gray-900">P90/P95/P99:</strong> Tail latencies - 90%/95%/99% of results are better than this. Important for worst-case scenarios.
-        </div>
-        <div>
-          <strong class="text-gray-900">Standard Deviation:</strong> Measure of variability. Lower values indicate more consistent performance.
-        </div>
-      </div>
-    </div>
-
-    <!-- Browser & Environment Info -->
-    <div class="bg-yellow-50 rounded-lg shadow-sm p-6 border border-yellow-200">
-      <h3 class="text-lg font-semibold text-yellow-900 mb-2">⚠️ Performance Considerations</h3>
-      <ul class="text-yellow-800 text-sm space-y-2 list-disc list-inside">
-        <li>Performance varies significantly based on hardware (CPU, GPU, RAM)</li>
-        <li>Browser support affects backend availability (WebGPU requires Chrome 113+)</li>
-        <li>First-run performance includes model download time (subsequent runs use cache)</li>
-        <li>WebGPU generally provides 2-5x better throughput than WASM on compatible hardware</li>
-        <li>Model quantization affects both performance and output quality</li>
-      </ul>
-    </div>
+    <header class="space-y-2">
+      <h1 class="text-3xl font-bold">Runtime measurements</h1>
+      <p class="max-w-3xl text-gray-700">Rows are grouped by runtime, backend, browser, platform, model, and test settings. Host and browser conditions can vary; this is not a global ranking. Initialization time excludes model download.</p>
+    </header>
+    {aggregated.length === 0 ? (
+      <section class="rounded-lg border border-gray-200 bg-white p-6">
+        <h2 class="text-xl font-semibold">No measured results yet</h2>
+        <p class="mt-2 text-gray-700">Run <code>pnpm benchmark</code> and <code>pnpm process:results</code>, then rebuild the site.</p>
+      </section>
+    ) : (
+      <>
+        <section class="overflow-x-auto rounded-lg border border-gray-200 bg-white p-5">
+          <h2 class="mb-4 text-xl font-semibold">Observed results</h2>
+          <table class="w-full text-left text-sm">
+            <thead><tr class="border-b">
+              <th class="p-2">Cohort</th><th class="p-2">Samples</th><th class="p-2">Metric</th>
+              <th class="p-2">Median</th><th class="p-2">P95</th>
+            </tr></thead>
+            <tbody>
+              {aggregated.map((row, cohortIndex) => metrics.map(({ key, label, scale }, index) => {
+                const metric = row.performance[key];
+                return <tr class="border-b border-gray-100">
+                  {index === 0 && <td class="p-2 align-top" rowspan="3">
+                    <strong>Cohort {cohortIndex + 1} · {row.model}</strong><br />
+                    {describeCohort(row)}<br />
+                    {row.hardware.cpuModel ? row.hardware.cpuModel + ' · ' : ''}{row.hardware.cores} reported logical cores{row.configuration?.threads ? ` · ${row.configuration.threads} inference threads` : ''}
+                  </td>}
+                  {index === 0 && <td class="p-2 align-top" rowspan="3">{row.testCount}</td>}
+                  <td class="p-2">{label}</td><td class="p-2 tabular-nums">{(metric.p50 / scale).toFixed(2)}</td>
+                  <td class="p-2 tabular-nums">{(metric.p95 / scale).toFixed(2)}</td>
+                </tr>;
+              }))}
+            </tbody>
+          </table>
+        </section>
+        {metrics.map(({ key, label, scale }) => (
+          <PercentilesChart data={aggregated} metric={key} title={label} scale={scale} />
+        ))}
+      </>
+    )}
   </div>
 </Layout>

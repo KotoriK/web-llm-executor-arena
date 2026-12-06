@@ -1,5 +1,5 @@
 import * as fs from 'fs/promises';
-import * as fsSync from 'fs';
+import { randomUUID } from 'node:crypto';
 import * as path from 'path';
 import { fileURLToPath } from 'url';
 
@@ -60,11 +60,7 @@ export interface TestResult {
  * Generate a simple UUID v4
  */
 export function generateUUID(): string {
-  return 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, (c) => {
-    const r = (Math.random() * 16) | 0;
-    const v = c === 'x' ? r : (r & 0x3) | 0x8;
-    return v.toString(16);
-  });
+  return randomUUID();
 }
 
 /**
@@ -84,11 +80,11 @@ export async function saveTestResult(result: TestResult): Promise<string> {
   const browser = result.environment.browser.name.toLowerCase();
   const runtime = result.runtime.name;
   
-  const filename = `${runtime}_${browser}_${platform}_${timestamp}.json`;
+  const filename = `${runtime}_${browser}_${platform}_${timestamp}_${result.meta.testId}.json`;
   const filepath = path.join(resultsDir, filename);
 
   // Write file
-  await fs.writeFile(filepath, JSON.stringify(result, null, 2), 'utf-8');
+  await fs.writeFile(filepath, JSON.stringify(result, null, 2), { encoding: 'utf-8', flag: 'wx' });
   
   console.log(`Test result saved to: ${filepath}`);
   return filepath;

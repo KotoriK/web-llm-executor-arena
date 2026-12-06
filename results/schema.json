@@ -3,11 +3,21 @@
   "title": "TestResult",
   "description": "Schema for Web LLM Executor Arena test results",
   "type": "object",
-  "required": ["meta", "environment", "runtime", "model", "performance"],
+  "required": [
+    "meta",
+    "environment",
+    "runtime",
+    "model",
+    "performance"
+  ],
   "properties": {
     "meta": {
       "type": "object",
-      "required": ["testId", "timestamp", "version"],
+      "required": [
+        "testId",
+        "timestamp",
+        "version"
+      ],
       "properties": {
         "testId": {
           "type": "string",
@@ -28,32 +38,49 @@
     },
     "environment": {
       "type": "object",
-      "required": ["platform", "browser", "hardware", "capabilities"],
+      "required": [
+        "platform",
+        "browser",
+        "hardware",
+        "capabilities"
+      ],
       "properties": {
         "platform": {
           "type": "object",
-          "required": ["os", "arch"],
+          "required": [
+            "os",
+            "arch"
+          ],
           "properties": {
             "os": {
-              "type": "string",
-              "enum": ["Windows", "macOS", "Linux", "Android", "iOS"]
+              "type": "string"
             },
             "version": {
               "type": "string"
             },
             "arch": {
-              "type": "string",
-              "enum": ["x64", "arm64", "x86"]
+              "type": "string"
             }
           }
         },
         "browser": {
           "type": "object",
-          "required": ["name", "version"],
+          "required": [
+            "name",
+            "version"
+          ],
           "properties": {
             "name": {
               "type": "string",
-              "enum": ["Chrome", "Firefox", "Safari", "Edge", "Opera"]
+              "enum": [
+                "Chrome",
+                "Firefox",
+                "Safari",
+                "Edge",
+                "Opera",
+                "Chromium",
+                "WebKit"
+              ]
             },
             "version": {
               "type": "string"
@@ -65,7 +92,9 @@
         },
         "hardware": {
           "type": "object",
-          "required": ["cores"],
+          "required": [
+            "cores"
+          ],
           "properties": {
             "cores": {
               "type": "integer",
@@ -79,7 +108,11 @@
         },
         "capabilities": {
           "type": "object",
-          "required": ["wasmSIMD", "webGPU", "webNN"],
+          "required": [
+            "wasmSIMD",
+            "webGPU",
+            "webNN"
+          ],
           "properties": {
             "wasmSIMD": {
               "type": "boolean"
@@ -114,18 +147,32 @@
     },
     "runtime": {
       "type": "object",
-      "required": ["name", "version", "backend"],
+      "required": [
+        "name",
+        "version",
+        "backend"
+      ],
       "properties": {
         "name": {
           "type": "string",
-          "enum": ["wllama", "web-llm", "transformers", "mediapipe"]
+          "enum": [
+            "wllama",
+            "web-llm",
+            "transformers",
+            "mediapipe"
+          ]
         },
         "version": {
           "type": "string"
         },
         "backend": {
           "type": "string",
-          "enum": ["wasm", "wasm-simd", "webgpu", "webnn"]
+          "enum": [
+            "wasm",
+            "wasm-simd",
+            "webgpu",
+            "webnn"
+          ]
         },
         "configuration": {
           "type": "object",
@@ -135,14 +182,25 @@
     },
     "model": {
       "type": "object",
-      "required": ["name", "quantization", "size"],
+      "required": [
+        "name",
+        "quantization",
+        "size"
+      ],
       "properties": {
         "name": {
           "type": "string"
         },
         "quantization": {
           "type": "string",
-          "enum": ["q0f32", "q4_0", "q8_0", "uint8", "fp32", "int8"]
+          "enum": [
+            "q0f32",
+            "q4_0",
+            "q8_0",
+            "uint8",
+            "fp32",
+            "int8"
+          ]
         },
         "size": {
           "type": "number",
@@ -161,21 +219,25 @@
     },
     "performance": {
       "type": "object",
-      "required": ["loadTime", "ttft", "tokensPerSecond"],
+      "required": [
+        "loadTime",
+        "ttft",
+        "tokensPerSecond"
+      ],
       "properties": {
         "loadTime": {
           "type": "number",
-          "description": "Model load time in milliseconds",
+          "description": "Model initialization time in milliseconds; excludes artifact download (metrics version 1.1.0)",
           "minimum": 0
         },
         "ttft": {
           "type": "number",
-          "description": "Time to first token in milliseconds",
+          "description": "Time to first visible text chunk in milliseconds (metrics version 1.1.0)",
           "minimum": 0
         },
         "tokensPerSecond": {
           "type": "number",
-          "description": "Average inference speed",
+          "description": "Native decoder tokens per second, excluding prompt processing (metrics version 1.1.0)",
           "minimum": 0
         },
         "peakMemory": {

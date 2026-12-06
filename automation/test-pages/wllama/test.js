@@ -1,189 +1,97 @@
 import { Wllama } from '@wllama/wllama';
+import wasmUrl from '@wllama/wllama/esm/wasm/wllama.wasm?url';
 import { checkWasmSIMD, createLogger, createStatusUpdater } from '../shared/utils.js';
 
 const log = createLogger('log');
 const setStatus = createStatusUpdater('status');
+const threads = crossOriginIsolated ? Math.min(navigator.hardwareConcurrency || 1, 2) : 1;
 
-/**
- * Wllama Test API Implementation
- */
 class WllamaTestAPI {
-  constructor() {
-    this.wllama = null;
-    this.modelLoaded = false;
-    this.metrics = {
-      loadTime: 0,
-      ttft: 0,
-      tokensPerSecond: 0,
-      peakMemory: 0,
-    };
-    this.runtimeInfo = {
-      name: 'wllama',
-      version: '1.8.0',
-      backend: 'wasm-simd',
-    };
+  instance = null;
+  metrics = null;
+  modelBytes = 0;
+  runtimeInfo = { name: 'wllama', version: '4.0.0', backend: 'wasm', configuration: { threads, nCtx: 1024 } };
+
+  async initialize() {
+    if (this.instance) await this.cleanup();
+    this.instance = new Wllama({ default: wasmUrl }, { suppressNativeLog: true });
+    this.runtimeInfo.backend = await checkWasmSIMD() ? 'wasm-simd' : 'wasm';
+    return true;
   }
 
-  async initialize(config = {}) {
-    try {
-      log('Initializing Wllama...');
-      
-      // Create Wllama instance
-      this.wllama = new Wllama({
-        // Use jsdelivr CDN for WASM files
-        pathConfig: {
-          'single-thread/wllama.wasm': 'https://cdn.jsdelivr.net/npm/@wllama/wllama@1.8.0/esm/single-thread/wllama.wasm',
-          'multi-thread/wllama.wasm': 'https://cdn.jsdelivr.net/npm/@wllama/wllama@1.8.0/esm/multi-thread/wllama.wasm',
-          'multi-thread/wllama.worker.mjs': 'https://cdn.jsdelivr.net/npm/@wllama/wllama@1.8.0/esm/multi-thread/wllama.worker.mjs',
-        }
-      });
-
-      // Check WASM SIMD support
-      const simdSupported = await checkWasmSIMD();
-      this.runtimeInfo.backend = simdSupported ? 'wasm-simd' : 'wasm';
-      
-      log(`WASM SIMD support: ${simdSupported ? 'Yes' : 'No'}`);
-      log('Wllama initialized successfully', 'info');
-      
-      return true;
-    } catch (error) {
-      log(`Initialization error: ${error.message}`, 'error');
-      throw error;
-    }
+  async loadModel(model) {
+    // Playwright uses a file-backed Blob so the browser never downloads or
+    // duplicates the checkpoint before the benchmark starts.
+    if (!(model instanceof Blob) || model.size === 0) throw new Error('Expected a local GGUF file');
+    this.modelBytes = model.size;
+    this.metrics = null;
+    setStatus('Initializing the model…', 'loading');
+    const started = performance.now();
+    await this.instance.loadModel([model], {
+      n_gpu_layers: 0, n_threads: threads, n_ctx: 1024,
+    });
+    this.loadTime = performance.now() - started;
+    setStatus('Model loaded', 'ready');
+    return true;
   }
 
-  async loadModel(modelUrl) {
-    try {
-      log(`Loading model from: ${modelUrl}`);
-      setStatus('Loading model...', 'loading');
-      
-      const startTime = performance.now();
-      
-      // Load model with progress callback
-      await this.wllama.loadModelFromUrl(modelUrl, {
-        progressCallback: ({ loaded, total }) => {
-          const percent = Math.round((loaded / total) * 100);
-          if (percent % 10 === 0) { // Log every 10%
-            log(`Download progress: ${percent}%`);
-          }
-          setStatus(`Loading model: ${percent}%`, 'loading');
-        },
-      });
-      
-      this.metrics.loadTime = performance.now() - startTime;
-      this.modelLoaded = true;
-      
-      log(`Model loaded in ${this.metrics.loadTime.toFixed(2)}ms`, 'info');
-      setStatus('Model loaded successfully', 'ready');
-      
-      return true;
-    } catch (error) {
-      log(`Model loading error: ${error.message}`, 'error');
-      setStatus(`Error: ${error.message}`, 'error');
-      throw error;
-    }
-  }
-
-  async generate(prompt, options = {}) {
-    if (!this.modelLoaded) {
-      throw new Error('Model not loaded');
-    }
-
-    try {
-      log(`Generating response for: "${prompt}"`);
-      setStatus('Generating...', 'loading');
-      
-      const startTime = performance.now();
-      let firstTokenTime = 0;
-      let tokenCount = 0;
-      let response = '';
-      
-      // Generate text with streaming
-      const result = await this.wllama.createCompletion(prompt, {
-        nPredict: options.maxTokens || 50,
-        temp: options.temperature || 0.7,
-        onNewToken: (token, piece, currentText) => {
-          tokenCount++;
-          response = currentText;
-          
-          if (tokenCount === 1) {
-            firstTokenTime = performance.now();
-            this.metrics.ttft = firstTokenTime - startTime;
-            log(`First token generated in ${this.metrics.ttft.toFixed(2)}ms`);
-          }
-        },
-      });
-      
-      const totalTime = performance.now() - startTime;
-      this.metrics.tokensPerSecond = tokenCount / (totalTime / 1000);
-      
-      // Track memory if available
-      if (performance.memory) {
-        this.metrics.peakMemory = performance.memory.usedJSHeapSize / (1024 * 1024);
+  async generate(prompt, { maxTokens = 50, temperature = 0.7 } = {}) {
+    if (!this.instance?.isModelLoaded()) throw new Error('Model not loaded');
+    this.metrics = null;
+    setStatus('Generating…', 'loading');
+    let response = '';
+    let timings;
+    let firstOutput;
+    const started = performance.now();
+    const stream = await this.instance.createCompletion({
+      prompt, stream: true, max_tokens: maxTokens, temperature, cache_prompt: false,
+    });
+    for await (const chunk of stream) {
+      const delta = chunk.choices[0]?.text;
+      if (delta) {
+        firstOutput ??= performance.now();
+        response += delta;
       }
-      
-      log(`Generated ${tokenCount} tokens in ${totalTime.toFixed(2)}ms`, 'info');
-      log(`Speed: ${this.metrics.tokensPerSecond.toFixed(2)} tokens/sec`, 'info');
-      setStatus('Generation complete', 'ready');
-      
-      return response || result;
-    } catch (error) {
-      log(`Generation error: ${error.message}`, 'error');
-      setStatus(`Error: ${error.message}`, 'error');
-      throw error;
+      if (chunk.timings) timings = chunk.timings;
     }
+    const duration = performance.now() - started;
+    if (firstOutput === undefined || !timings || timings.predicted_n < 2 || !(timings.predicted_per_second > 0)) {
+      throw new Error('Response has no measurable native decode rate');
+    }
+    this.metrics = {
+      loadTime: this.loadTime, ttft: firstOutput - started,
+      tokensPerSecond: timings.predicted_per_second, tokenCount: timings.predicted_n, duration,
+      modelBytes: this.modelBytes,
+    };
+    setStatus('Generation complete', 'ready');
+    return response;
   }
 
   getMetrics() {
+    if (!this.metrics) throw new Error('No completed measurement');
     return { ...this.metrics };
   }
 
-  getRuntimeInfo() {
-    return { ...this.runtimeInfo };
-  }
+  getRuntimeInfo() { return { ...this.runtimeInfo }; }
 
   async cleanup() {
-    try {
-      log('Cleaning up resources...');
-      if (this.wllama) {
-        await this.wllama.exit();
-      }
-      this.modelLoaded = false;
-      log('Cleanup complete');
-    } catch (error) {
-      log(`Cleanup error: ${error.message}`, 'error');
-    }
+    await this.instance?.exit();
+    this.instance = null;
+    this.metrics = null;
   }
-
-
 }
 
-// Initialize and expose API
-(async () => {
-  try {
-    log('Starting Wllama test page...');
-    
-    const api = new WllamaTestAPI();
-    await api.initialize();
-    
-    // Expose to window for Playwright tests
-    window.testAPI = api;
-    
-    // Update UI
-    const infoEl = document.getElementById('info');
-    infoEl.style.display = 'block';
-    
-    const runtimeInfo = api.getRuntimeInfo();
-    document.getElementById('runtime-name').textContent = runtimeInfo.name;
-    document.getElementById('runtime-version').textContent = runtimeInfo.version;
-    document.getElementById('runtime-backend').textContent = runtimeInfo.backend;
-    document.getElementById('wasm-simd').textContent = 
-      runtimeInfo.backend === 'wasm-simd' ? 'Supported' : 'Not supported';
-    
-    setStatus('Ready for testing', 'ready');
-    log('Test page ready', 'info');
-  } catch (error) {
-    log(`Fatal error: ${error.message}`, 'error');
-    setStatus(`Fatal error: ${error.message}`, 'error');
-  }
-})();
+try {
+  const api = new WllamaTestAPI();
+  await api.initialize();
+  window.testAPI = api;
+  document.getElementById('info').style.display = 'block';
+  document.getElementById('runtime-name').textContent = api.runtimeInfo.name;
+  document.getElementById('runtime-version').textContent = api.runtimeInfo.version;
+  document.getElementById('runtime-backend').textContent = api.runtimeInfo.backend;
+  document.getElementById('wasm-simd').textContent = api.runtimeInfo.backend === 'wasm-simd' ? 'Supported' : 'Not supported';
+  setStatus('Ready for testing', 'ready');
+} catch (error) {
+  log(error.message, 'error');
+  setStatus(error.message, 'error');
+}

@@ -7,7 +7,7 @@
   "scripts": {
     "install:all": "pnpm install",
     "install:browsers": "cd automation && pnpm exec playwright install",
-    "test": "cd automation && pnpm test",
+    "test": "pnpm test:demo",
     "test:demo": "cd automation && pnpm test:demo",
     "test:wllama": "cd automation && pnpm test:wllama",
     "test:webllm": "cd automation && pnpm test:webllm",
@@ -18,7 +18,10 @@
     "validate:results": "node scripts/validate-results.js",
     "aggregate:results": "node scripts/aggregate-results.js",
     "export:results": "node scripts/export-results.js --format all",
-    "process:results": "pnpm validate:results && pnpm aggregate:results && pnpm export:results"
+    "process:results": "pnpm validate:results && pnpm aggregate:results && pnpm export:results",
+    "test:results": "node --test scripts/results.test.js",
+    "benchmark": "pnpm test:wllama",
+    "build": "pnpm --filter web-llm-executor-arena-website build"
   },
   "keywords": [
     "llm",
@@ -32,5 +35,6 @@
   "devDependencies": {
     "ajv": "^8.12.0",
     "ajv-formats": "^2.1.1"
-  }
+  },
+  "packageManager": "pnpm@11.25.0"
 }

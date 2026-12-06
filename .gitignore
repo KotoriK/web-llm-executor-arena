@@ -74,3 +74,8 @@ results/processed/*.md
 !results/processed/.gitkeep
 !results/schema.json
 !results/README.md
+
+# Smoke/benchmark output directories
+results/raw/**/*.json
+automation/.vite/
+results/models/
